@@ -1,5 +1,7 @@
 # NetSniffer 🔬
-### Premium Packet Analyzer — Flask · SocketIO · Scapy
+### Real-time Network Packet Analyzer — Flask · SocketIO · Scapy
+
+![NetSniffer Dashboard](assets/dashboard.png)
 
 A real-time network packet analysis dashboard with deep packet inspection,
 encryption detection, protocol analytics, and PCAP export.
@@ -53,10 +55,6 @@ not port 22                  # Exclude SSH
 src net 192.168.1.0/24       # Local subnet only
 ```
 
-### Interface selection
-- **Auto** — Scapy picks the default interface
-- Select a specific interface (eth0, wlan0, en0) from the dropdown
-
 ### PCAP export → Wireshark
 1. Click the **PCAP** button to download `capture.pcap`
 2. Open in Wireshark for full analysis
@@ -69,6 +67,8 @@ netsniffer/
 ├── app.py              ← Flask-SocketIO backend + Scapy capture engine
 ├── templates/
 │   └── index.html      ← Dashboard frontend (vanilla JS + Chart.js)
+├── assets/
+│   └── dashboard.png   ← Dashboard screenshot
 └── README.md
 ```
 
