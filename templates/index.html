@@ -1,0 +1,913 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NetSniffer — Packet Analyzer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600&family=Space+Grotesk:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.5/socket.io.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root {
+  --bg0: #060810;
+  --bg1: #0c0f1a;
+  --bg2: #111624;
+  --bg3: #181d2e;
+  --glass: rgba(255,255,255,0.04);
+  --glass-border: rgba(255,255,255,0.08);
+  --glass-hover: rgba(255,255,255,0.07);
+
+  --tcp:   #3b82f6;
+  --udp:   #10b981;
+  --dns:   #a855f7;
+  --http:  #f59e0b;
+  --https: #22d3ee;
+  --icmp:  #f97316;
+  --arp:   #ec4899;
+  --other: #64748b;
+
+  --enc-yes:  #22d3ee;
+  --enc-no:   #f87171;
+  --enc-unk:  #94a3b8;
+
+  --accent:   #3b82f6;
+  --accent2:  #06b6d4;
+  --success:  #10b981;
+  --danger:   #ef4444;
+  --warn:     #f59e0b;
+  --text:     #e2e8f0;
+  --text2:    #94a3b8;
+  --text3:    #475569;
+
+  --mono: 'JetBrains Mono', monospace;
+  --sans: 'Space Grotesk', sans-serif;
+  --radius: 12px;
+  --radius-sm: 8px;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  height: 100%;
+  background: var(--bg0);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 14px;
+  overflow: hidden;
+}
+
+/* Animated background grid */
+body::before {
+  content: '';
+  position: fixed; inset: 0; z-index: 0;
+  background-image:
+    linear-gradient(rgba(59,130,246,0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(59,130,246,0.03) 1px, transparent 1px);
+  background-size: 40px 40px;
+  pointer-events: none;
+}
+
+body::after {
+  content: '';
+  position: fixed; inset: 0; z-index: 0;
+  background: radial-gradient(ellipse 80% 50% at 50% -10%, rgba(59,130,246,0.08), transparent);
+  pointer-events: none;
+}
+
+/* Layout */
+.app { position: relative; z-index: 1; display: flex; flex-direction: column; height: 100vh; }
+
+/* ── Header ── */
+header {
+  display: flex; align-items: center; gap: 16px;
+  padding: 12px 20px;
+  background: rgba(6,8,16,0.8);
+  border-bottom: 1px solid var(--glass-border);
+  backdrop-filter: blur(20px);
+  flex-shrink: 0;
+}
+
+.logo {
+  display: flex; align-items: center; gap: 10px;
+}
+.logo-icon {
+  width: 32px; height: 32px; border-radius: 8px;
+  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 0 20px rgba(59,130,246,0.4);
+  flex-shrink: 0;
+}
+.logo-icon svg { width: 18px; height: 18px; fill: white; }
+.logo-text { font-size: 18px; font-weight: 700; letter-spacing: -0.5px; }
+.logo-text span { color: var(--accent2); }
+
+.header-sep { flex: 1; }
+
+/* Status pill */
+.status-pill {
+  display: flex; align-items: center; gap: 7px;
+  padding: 5px 12px; border-radius: 20px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass);
+  font-size: 12px; font-weight: 500; color: var(--text2);
+  font-family: var(--mono);
+}
+.status-dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--text3);
+  transition: background 0.3s;
+}
+.status-dot.active {
+  background: var(--success);
+  box-shadow: 0 0 8px var(--success);
+  animation: pulse 2s infinite;
+}
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.5} }
+
+/* Controls */
+.ctrl-group { display: flex; align-items: center; gap: 8px; }
+
+.glass-input {
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+  padding: 6px 10px;
+  outline: none;
+  transition: border-color 0.2s;
+}
+.glass-input:focus { border-color: var(--accent); }
+.glass-input::placeholder { color: var(--text3); }
+
+select.glass-input { cursor: pointer; }
+
+.btn {
+  display: flex; align-items: center; gap: 6px;
+  padding: 6px 14px; border-radius: var(--radius-sm);
+  font-family: var(--sans); font-size: 12px; font-weight: 600;
+  cursor: pointer; border: 1px solid transparent;
+  transition: all 0.15s; white-space: nowrap;
+  letter-spacing: 0.3px;
+}
+.btn-primary {
+  background: var(--accent); color: white;
+  border-color: var(--accent);
+  box-shadow: 0 0 16px rgba(59,130,246,0.3);
+}
+.btn-primary:hover { background: #2563eb; box-shadow: 0 0 24px rgba(59,130,246,0.5); }
+.btn-danger {
+  background: rgba(239,68,68,0.15); color: var(--danger);
+  border-color: rgba(239,68,68,0.3);
+}
+.btn-danger:hover { background: rgba(239,68,68,0.25); }
+.btn-ghost {
+  background: var(--glass); color: var(--text2);
+  border-color: var(--glass-border);
+}
+.btn-ghost:hover { background: var(--glass-hover); color: var(--text); }
+
+.btn svg { width: 14px; height: 14px; }
+
+/* ── Main layout ── */
+.main { display: flex; flex: 1; min-height: 0; gap: 0; }
+
+/* Left sidebar */
+.sidebar {
+  width: 220px; flex-shrink: 0;
+  background: rgba(6,8,16,0.6);
+  border-right: 1px solid var(--glass-border);
+  display: flex; flex-direction: column;
+  overflow: hidden;
+}
+
+.sidebar-section { padding: 14px 14px 0; }
+.sidebar-label {
+  font-size: 10px; font-weight: 600; letter-spacing: 1.5px;
+  color: var(--text3); text-transform: uppercase; margin-bottom: 10px;
+}
+
+/* Stat cards */
+.stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 14px; }
+.stat-card {
+  background: var(--glass); border: 1px solid var(--glass-border);
+  border-radius: var(--radius-sm); padding: 8px 10px;
+}
+.stat-val { font-family: var(--mono); font-size: 18px; font-weight: 600; line-height: 1; }
+.stat-lbl { font-size: 10px; color: var(--text3); margin-top: 3px; }
+
+/* Protocol legend */
+.proto-list { display: flex; flex-direction: column; gap: 5px; margin-bottom: 14px; }
+.proto-row {
+  display: flex; align-items: center; gap: 8px;
+  padding: 5px 8px; border-radius: 6px;
+  cursor: pointer; transition: background 0.15s;
+}
+.proto-row:hover { background: var(--glass); }
+.proto-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.proto-name { font-family: var(--mono); font-size: 11px; flex: 1; }
+.proto-count { font-family: var(--mono); font-size: 11px; color: var(--text3); }
+
+/* PPS sparkline */
+.sparkline-wrap {
+  padding: 0 14px 14px;
+  border-top: 1px solid var(--glass-border);
+  padding-top: 14px;
+}
+#sparkCanvas { width: 100% !important; height: 60px !important; }
+
+/* Top talkers */
+.talker-list { flex: 1; overflow-y: auto; padding: 0 14px 14px; }
+.talker-row { margin-bottom: 8px; }
+.talker-ip {
+  font-family: var(--mono); font-size: 10px;
+  color: var(--text2); margin-bottom: 3px;
+  display: flex; justify-content: space-between;
+}
+.talker-bar-track {
+  height: 3px; background: var(--glass-border); border-radius: 2px;
+}
+.talker-bar { height: 100%; border-radius: 2px; background: var(--accent); transition: width 0.4s; }
+
+/* ── Center: packet table ── */
+.center { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+
+/* Filter bar */
+.filter-bar {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--glass-border);
+  background: rgba(6,8,16,0.4);
+  flex-shrink: 0;
+}
+.filter-bar input { flex: 1; }
+.proto-badge-filter {
+  padding: 3px 9px; border-radius: 12px; border: 1px solid var(--glass-border);
+  font-size: 10px; font-weight: 600; font-family: var(--mono);
+  cursor: pointer; transition: all 0.15s; background: var(--glass);
+  color: var(--text2);
+}
+.proto-badge-filter.active { border-color: currentColor; color: inherit; }
+
+/* Packet table */
+.pkt-table-wrap { flex: 1; overflow-y: auto; }
+
+.pkt-table {
+  width: 100%; border-collapse: collapse;
+  font-family: var(--mono); font-size: 11.5px;
+}
+.pkt-table thead th {
+  position: sticky; top: 0; z-index: 2;
+  background: var(--bg1); color: var(--text3);
+  font-size: 10px; font-weight: 600; letter-spacing: 0.8px; text-transform: uppercase;
+  padding: 8px 10px; text-align: left;
+  border-bottom: 1px solid var(--glass-border);
+}
+
+.pkt-row {
+  border-bottom: 1px solid rgba(255,255,255,0.03);
+  cursor: pointer; transition: background 0.1s;
+  animation: fadeIn 0.25s ease;
+}
+@keyframes fadeIn { from { opacity:0; transform: translateY(-4px); } to { opacity:1; transform:none; } }
+
+.pkt-row:hover  { background: var(--glass-hover); }
+.pkt-row.active { background: rgba(59,130,246,0.12); border-left: 2px solid var(--accent); }
+
+.pkt-row td { padding: 6px 10px; vertical-align: middle; white-space: nowrap; }
+
+.proto-tag {
+  display: inline-block; padding: 2px 7px; border-radius: 4px;
+  font-size: 10px; font-weight: 700; letter-spacing: 0.5px;
+}
+
+.enc-badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 9px; font-weight: 600;
+}
+.enc-badge::before { content:''; width:6px;height:6px;border-radius:50%; }
+.enc-badge.encrypted { color: var(--enc-yes); }
+.enc-badge.encrypted::before { background: var(--enc-yes); box-shadow: 0 0 4px var(--enc-yes); }
+.enc-badge.plaintext { color: var(--enc-no); }
+.enc-badge.plaintext::before { background: var(--enc-no); }
+.enc-badge.unknown { color: var(--enc-unk); }
+.enc-badge.unknown::before { background: var(--enc-unk); }
+
+.pkt-info { color: var(--text2); max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 4px; height: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--glass-border); border-radius: 2px; }
+
+/* ── Right panel: detail ── */
+.detail-panel {
+  width: 360px; flex-shrink: 0;
+  background: rgba(6,8,16,0.6);
+  border-left: 1px solid var(--glass-border);
+  display: flex; flex-direction: column;
+  overflow: hidden;
+}
+.detail-empty {
+  flex: 1; display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  color: var(--text3); gap: 8px;
+}
+.detail-empty svg { width: 40px; height: 40px; opacity: 0.3; }
+.detail-empty p { font-size: 12px; }
+
+.detail-header {
+  padding: 12px 14px; border-bottom: 1px solid var(--glass-border);
+  flex-shrink: 0;
+}
+.detail-title { font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+.detail-meta { font-family: var(--mono); font-size: 10px; color: var(--text3); }
+
+.detail-body { flex: 1; overflow-y: auto; }
+
+/* Layer accordion */
+.layer-block { border-bottom: 1px solid var(--glass-border); }
+.layer-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 9px 14px; cursor: pointer;
+  font-size: 11px; font-weight: 600; letter-spacing: 0.5px;
+  transition: background 0.15s;
+}
+.layer-header:hover { background: var(--glass); }
+.layer-name-tag {
+  padding: 2px 8px; border-radius: 4px;
+  font-family: var(--mono); font-size: 10px; font-weight: 700;
+}
+.layer-chevron { color: var(--text3); transition: transform 0.2s; }
+.layer-chevron.open { transform: rotate(90deg); }
+
+.layer-fields { display: none; padding: 0 14px 10px; }
+.layer-fields.open { display: block; }
+.field-row {
+  display: flex; justify-content: space-between;
+  padding: 4px 0; border-bottom: 1px solid rgba(255,255,255,0.03);
+  gap: 12px;
+}
+.field-key { font-family: var(--mono); font-size: 10px; color: var(--text3); flex-shrink: 0; }
+.field-val { font-family: var(--mono); font-size: 10px; color: var(--text); text-align: right; word-break: break-all; }
+
+/* Hex dump */
+.hex-section { padding: 12px 14px; }
+.hex-label { font-size: 10px; font-weight: 600; letter-spacing: 1px; color: var(--text3); text-transform: uppercase; margin-bottom: 8px; }
+.hex-table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 10px; }
+.hex-table td { padding: 1px 4px; }
+.hex-offset { color: var(--text3); padding-right: 8px !important; }
+.hex-bytes { color: var(--accent2); letter-spacing: 1px; }
+.hex-ascii { color: var(--text2); border-left: 1px solid var(--glass-border); padding-left: 8px !important; }
+
+/* Chart donut section */
+.chart-section { padding: 10px 14px 6px; border-top: 1px solid var(--glass-border); flex-shrink: 0; }
+#donutCanvas { max-height: 120px; }
+
+/* Toast */
+.toast {
+  position: fixed; bottom: 20px; right: 20px; z-index: 1000;
+  background: var(--bg3); border: 1px solid var(--glass-border);
+  border-radius: var(--radius); padding: 10px 16px;
+  font-size: 12px; color: var(--text2);
+  transform: translateY(60px); opacity: 0;
+  transition: all 0.3s;
+}
+.toast.show { transform: none; opacity: 1; }
+
+/* Paused banner */
+.paused-banner {
+  display: none; align-items: center; justify-content: center; gap: 8px;
+  padding: 4px; background: rgba(245,158,11,0.1); border-bottom: 1px solid rgba(245,158,11,0.2);
+  font-size: 11px; color: var(--warn); flex-shrink: 0;
+}
+.paused-banner.show { display: flex; }
+
+/* Proto colors via data-attr */
+[data-proto="TCP"]   { color: var(--tcp); }
+[data-proto="UDP"]   { color: var(--udp); }
+[data-proto="DNS"]   { color: var(--dns); }
+[data-proto="HTTP"]  { color: var(--http); }
+[data-proto="HTTPS"] { color: var(--https); }
+[data-proto="ICMP"]  { color: var(--icmp); }
+[data-proto="ARP"]   { color: var(--arp); }
+[data-proto="OTHER"] { color: var(--other); }
+
+.proto-bg-TCP   { background: rgba(59,130,246,0.15); }
+.proto-bg-UDP   { background: rgba(16,185,129,0.15); }
+.proto-bg-DNS   { background: rgba(168,85,247,0.15); }
+.proto-bg-HTTP  { background: rgba(245,158,11,0.15); }
+.proto-bg-HTTPS { background: rgba(34,211,238,0.15); }
+.proto-bg-ICMP  { background: rgba(249,115,22,0.15); }
+.proto-bg-ARP   { background: rgba(236,72,153,0.15); }
+.proto-bg-OTHER { background: rgba(100,116,139,0.15); }
+</style>
+</head>
+<body>
+<div class="app">
+
+<!-- ── HEADER ── -->
+<header>
+  <div class="logo">
+    <div class="logo-icon">
+      <svg viewBox="0 0 24 24"><path d="M12 2C6.477 2 2 6.477 2 12s4.477 10 10 10 10-4.477 10-10S17.523 2 12 2zm0 2a8 8 0 110 16A8 8 0 0112 4zm-1 3v5.586l3.707 3.707-1.414 1.414L9 13.414V7h2z"/></svg>
+    </div>
+    <span class="logo-text">Net<span>Sniffer</span></span>
+  </div>
+
+  <div class="ctrl-group" style="margin-left:16px">
+    <select id="ifaceSelect" class="glass-input" style="width:110px">
+      <option value="">Auto</option>
+    </select>
+    <input id="bpfInput" class="glass-input" style="width:160px" placeholder="BPF filter…" spellcheck="false">
+  </div>
+
+  <div class="header-sep"></div>
+
+  <div class="ctrl-group">
+    <div class="status-pill">
+      <div class="status-dot" id="statusDot"></div>
+      <span id="statusText">Idle</span>
+    </div>
+    <button class="btn btn-primary" id="startBtn" onclick="startCapture()">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+      Start
+    </button>
+    <button class="btn btn-danger" id="stopBtn" onclick="stopCapture()" style="display:none">
+      <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12"/></svg>
+      Stop
+    </button>
+    <button class="btn btn-ghost" onclick="clearAll()">Clear</button>
+    <button class="btn btn-ghost" onclick="exportPcap()">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+      PCAP
+    </button>
+    <label style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text2);cursor:pointer">
+      <input type="checkbox" id="pauseScroll" style="accent-color:var(--accent)"> Pause scroll
+    </label>
+  </div>
+</header>
+
+<!-- ── MAIN ── -->
+<div class="main">
+
+  <!-- LEFT SIDEBAR -->
+  <aside class="sidebar">
+    <div class="sidebar-section">
+      <div class="sidebar-label">Live Stats</div>
+      <div class="stat-grid">
+        <div class="stat-card">
+          <div class="stat-val" id="stTotal">0</div>
+          <div class="stat-lbl">Packets</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-val" id="stBytes">0</div>
+          <div class="stat-lbl">Bytes</div>
+        </div>
+        <div class="stat-card" style="border-color: rgba(34,211,238,0.3)">
+          <div class="stat-val" style="color:var(--enc-yes)" id="stEnc">0</div>
+          <div class="stat-lbl">🔒 Encrypted</div>
+        </div>
+        <div class="stat-card" style="border-color: rgba(248,113,113,0.3)">
+          <div class="stat-val" style="color:var(--enc-no)" id="stPlain">0</div>
+          <div class="stat-lbl">⚠ Plaintext</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sidebar-section">
+      <div class="sidebar-label">Protocols</div>
+      <div class="proto-list" id="protoList"></div>
+    </div>
+
+    <div class="sparkline-wrap">
+      <div class="sidebar-label">Packets / sec</div>
+      <canvas id="sparkCanvas"></canvas>
+    </div>
+
+    <div class="sidebar-section" style="padding-bottom:8px">
+      <div class="sidebar-label">Top Talkers</div>
+    </div>
+    <div class="talker-list" id="talkerList"></div>
+  </aside>
+
+  <!-- CENTER: PACKET TABLE -->
+  <div class="center">
+    <div class="filter-bar">
+      <svg style="width:13px;height:13px;flex-shrink:0;color:var(--text3)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+      <input class="glass-input" id="searchInput" placeholder="Search IP, port, info…" oninput="applyFilters()" style="flex:1">
+      <div id="protoBadges" style="display:flex;gap:4px;flex-wrap:wrap"></div>
+      <span style="font-size:10px;color:var(--text3);font-family:var(--mono)" id="countLabel">0 packets</span>
+    </div>
+
+    <div class="paused-banner" id="pausedBanner">
+      ⏸ Scroll paused — <span id="queuedCount">0</span> new packets queued
+    </div>
+
+    <div class="pkt-table-wrap" id="tableWrap">
+      <table class="pkt-table">
+        <thead>
+          <tr>
+            <th style="width:36px">#</th>
+            <th style="width:80px">Time</th>
+            <th style="width:62px">Proto</th>
+            <th>Source</th>
+            <th>Destination</th>
+            <th style="width:50px">Size</th>
+            <th style="width:72px">Encrypt</th>
+            <th>Info</th>
+          </tr>
+        </thead>
+        <tbody id="pktBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- RIGHT PANEL: DETAIL -->
+  <div class="detail-panel" id="detailPanel">
+    <div class="detail-empty" id="detailEmpty">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+        <path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+      </svg>
+      <p>Click a packet to inspect</p>
+    </div>
+    <div id="detailContent" style="display:none;flex:1;display:none;flex-direction:column;overflow:hidden">
+      <div class="detail-header">
+        <div class="detail-title" id="detailTitle">—</div>
+        <div class="detail-meta" id="detailMeta">—</div>
+      </div>
+      <div class="detail-body" id="detailBody"></div>
+    </div>
+  </div>
+</div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ── Socket ────────────────────────────────────────────────────────────────────
+const socket = io();
+let allPackets = [];
+let filteredIds = new Set();
+let activeProto = null;
+let selectedId  = null;
+let statsData   = {};
+let sparkChart, donutChart;
+
+const MAX_ROWS = 300;
+const protoColors = {
+  TCP:'#3b82f6', UDP:'#10b981', DNS:'#a855f7',
+  HTTP:'#f59e0b', HTTPS:'#22d3ee', ICMP:'#f97316',
+  ARP:'#ec4899', OTHER:'#64748b'
+};
+
+// ── Spark chart ───────────────────────────────────────────────────────────────
+function initSpark() {
+  const ctx = document.getElementById('sparkCanvas').getContext('2d');
+  sparkChart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: Array(60).fill(''),
+      datasets: [{
+        data: Array(60).fill(0),
+        borderColor: '#3b82f6',
+        borderWidth: 1.5,
+        fill: true,
+        backgroundColor: 'rgba(59,130,246,0.08)',
+        tension: 0.4,
+        pointRadius: 0,
+      }]
+    },
+    options: {
+      animation: false, responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false }, tooltip: { enabled: false } },
+      scales: {
+        x: { display: false },
+        y: { display: false, min: 0 }
+      }
+    }
+  });
+}
+
+// ── Donut chart (hidden behind detail panel, shows in sidebar) ────────────────
+function updateSidebar(data) {
+  statsData = data.stats;
+  document.getElementById('stTotal').textContent  = fmt(data.stats.total);
+  document.getElementById('stBytes').textContent  = fmtBytes(data.stats.bytes);
+  document.getElementById('stEnc').textContent    = fmt(data.stats.encrypted);
+  document.getElementById('stPlain').textContent  = fmt(data.stats.plaintext);
+
+  // Protocol list
+  const protos = ['tcp','udp','dns','http','https','icmp','arp','other'];
+  const total  = data.stats.total || 1;
+  document.getElementById('protoList').innerHTML = protos.map(p => {
+    const count = data.stats[p] || 0;
+    const pU    = p.toUpperCase();
+    const col   = protoColors[pU] || '#64748b';
+    return `<div class="proto-row" onclick="filterProto('${pU}')">
+      <div class="proto-dot" style="background:${col}"></div>
+      <span class="proto-name" style="color:${col}">${pU}</span>
+      <span class="proto-count">${count}</span>
+    </div>`;
+  }).join('');
+
+  // Spark
+  if (sparkChart) {
+    sparkChart.data.datasets[0].data = data.pps.length < 60
+      ? [...Array(60 - data.pps.length).fill(0), ...data.pps]
+      : data.pps;
+    sparkChart.update('none');
+  }
+
+  // Top talkers
+  const maxC = data.talkers[0]?.count || 1;
+  document.getElementById('talkerList').innerHTML = data.talkers.map(t => `
+    <div class="talker-row">
+      <div class="talker-ip"><span>${t.ip}</span><span>${t.count}</span></div>
+      <div class="talker-bar-track"><div class="talker-bar" style="width:${Math.round(t.count/maxC*100)}%"></div></div>
+    </div>
+  `).join('');
+
+  // Proto badges
+  if (!document.getElementById('protoBadges').children.length) {
+    buildBadges();
+  }
+}
+
+function buildBadges() {
+  const wrap = document.getElementById('protoBadges');
+  ['TCP','UDP','DNS','HTTP','HTTPS','ICMP','ARP'].forEach(p => {
+    const b = document.createElement('span');
+    b.className = 'proto-badge-filter';
+    b.textContent = p;
+    b.style.color = protoColors[p];
+    b.onclick = () => { filterProto(p); };
+    b.id = 'badge-' + p;
+    wrap.appendChild(b);
+  });
+}
+
+// ── Socket events ─────────────────────────────────────────────────────────────
+socket.on('packet', pkt => {
+  allPackets.push(pkt);
+  if (allPackets.length > MAX_ROWS) allPackets.shift();
+
+  if (passesFilter(pkt)) {
+    appendRow(pkt);
+    if (!document.getElementById('pauseScroll').checked) {
+      const wrap = document.getElementById('tableWrap');
+      wrap.scrollTop = wrap.scrollHeight;
+    } else {
+      const banner = document.getElementById('pausedBanner');
+      banner.classList.add('show');
+      const n = parseInt(document.getElementById('queuedCount').textContent) + 1;
+      document.getElementById('queuedCount').textContent = n;
+    }
+  }
+  updateCount();
+});
+
+socket.on('stats', data => updateSidebar(data));
+
+socket.on('status', data => {
+  const dot  = document.getElementById('statusDot');
+  const text = document.getElementById('statusText');
+  const startBtn = document.getElementById('startBtn');
+  const stopBtn  = document.getElementById('stopBtn');
+  if (data.running) {
+    dot.classList.add('active');
+    text.textContent = 'Capturing';
+    startBtn.style.display = 'none';
+    stopBtn.style.display  = '';
+  } else {
+    dot.classList.remove('active');
+    text.textContent = 'Idle';
+    startBtn.style.display = '';
+    stopBtn.style.display  = 'none';
+  }
+});
+
+socket.on('error', data => toast('Error: ' + data.msg, 'danger'));
+
+// ── Capture control ───────────────────────────────────────────────────────────
+function startCapture() {
+  socket.emit('start_capture', {
+    iface:  document.getElementById('ifaceSelect').value,
+    filter: document.getElementById('bpfInput').value,
+    count:  0,
+  });
+}
+function stopCapture() { socket.emit('stop_capture'); }
+
+async function clearAll() {
+  await fetch('/api/clear', { method: 'POST' });
+  allPackets = [];
+  document.getElementById('pktBody').innerHTML = '';
+  document.getElementById('pausedBanner').classList.remove('show');
+  document.getElementById('queuedCount').textContent = '0';
+  updateCount();
+  showDetailEmpty();
+  toast('Cleared');
+}
+
+async function exportPcap() {
+  window.location.href = '/api/export/pcap';
+  toast('Downloading PCAP…');
+}
+
+// ── Row rendering ─────────────────────────────────────────────────────────────
+function protoColor(p) { return protoColors[p] || '#64748b'; }
+
+function appendRow(pkt) {
+  const tbody = document.getElementById('pktBody');
+
+  // Prune DOM
+  while (tbody.rows.length >= MAX_ROWS) tbody.deleteRow(0);
+
+  const ts   = pkt.ts ? pkt.ts.split('T')[1].slice(0,12) : '';
+  const col  = protoColor(pkt.proto);
+  const tr   = document.createElement('tr');
+  tr.className = 'pkt-row';
+  tr.dataset.id = pkt.id;
+  tr.onclick = () => showDetail(pkt);
+
+  const encCls = pkt.encryption === 'encrypted' ? 'encrypted'
+               : pkt.encryption === 'plaintext'  ? 'plaintext' : 'unknown';
+  const encLabel = pkt.encryption === 'encrypted' ? '🔒 Enc'
+                 : pkt.encryption === 'plaintext'  ? '⚠ Plain' : '? Unk';
+
+  tr.innerHTML = `
+    <td style="color:var(--text3)">${pkt.id}</td>
+    <td style="color:var(--text3)">${ts}</td>
+    <td><span class="proto-tag proto-bg-${pkt.proto}" style="color:${col}">${pkt.proto}</span></td>
+    <td style="font-family:var(--mono);font-size:11px">${pkt.src || '—'}</td>
+    <td style="font-family:var(--mono);font-size:11px">${pkt.dst || '—'}</td>
+    <td style="color:var(--text3)">${pkt.size}B</td>
+    <td><span class="enc-badge ${encCls}">${encLabel}</span></td>
+    <td class="pkt-info">${esc(pkt.info || '')}</td>
+  `;
+  tbody.appendChild(tr);
+}
+
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ── Filtering ─────────────────────────────────────────────────────────────────
+function filterProto(proto) {
+  activeProto = activeProto === proto ? null : proto;
+  document.querySelectorAll('.proto-badge-filter').forEach(b => {
+    b.classList.toggle('active', b.textContent === activeProto);
+  });
+  rebuildTable();
+}
+
+function passesFilter(pkt) {
+  if (activeProto && pkt.proto !== activeProto) return false;
+  const q = document.getElementById('searchInput').value.toLowerCase();
+  if (!q) return true;
+  return [pkt.src, pkt.dst, pkt.info, pkt.sport, pkt.dport]
+    .some(f => f && String(f).toLowerCase().includes(q));
+}
+
+function applyFilters() { rebuildTable(); }
+
+function rebuildTable() {
+  document.getElementById('pktBody').innerHTML = '';
+  allPackets.filter(passesFilter).forEach(appendRow);
+  updateCount();
+}
+
+function updateCount() {
+  const visible = document.getElementById('pktBody').rows.length;
+  document.getElementById('countLabel').textContent = `${visible} packets`;
+}
+
+// ── Detail panel ──────────────────────────────────────────────────────────────
+function showDetail(pkt) {
+  selectedId = pkt.id;
+  document.querySelectorAll('.pkt-row').forEach(r => {
+    r.classList.toggle('active', parseInt(r.dataset.id) === pkt.id);
+  });
+
+  document.getElementById('detailEmpty').style.display = 'none';
+  const content = document.getElementById('detailContent');
+  content.style.display = 'flex';
+  content.style.flexDirection = 'column';
+  content.style.overflow = 'hidden';
+  content.style.flex = '1';
+
+  const col = protoColor(pkt.proto);
+  document.getElementById('detailTitle').innerHTML =
+    `<span class="proto-tag proto-bg-${pkt.proto}" style="color:${col};margin-right:8px">${pkt.proto}</span>
+     ${pkt.src || '?'} → ${pkt.dst || '?'}`;
+  document.getElementById('detailMeta').textContent =
+    `${pkt.ts || ''}  ·  ${pkt.size}B  ·  ${pkt.encryption}  ·  #${pkt.id}`;
+
+  // Layer breakdown
+  const body = document.getElementById('detailBody');
+  const layerColors = {
+    Ether:'#64748b', IP:'#3b82f6', IPv6:'#6366f1', TCP:'#3b82f6',
+    UDP:'#10b981', ICMP:'#f97316', DNS:'#a855f7', HTTP:'#f59e0b',
+    Raw:'#475569', ARP:'#ec4899'
+  };
+
+  let html = '';
+  (pkt.layers || []).forEach((layer, i) => {
+    const lc = layerColors[layer.layer] || '#64748b';
+    const fields = Object.entries(layer.fields || {});
+    html += `<div class="layer-block">
+      <div class="layer-header" onclick="toggleLayer(this)">
+        <span class="layer-name-tag" style="background:${lc}22;color:${lc}">${layer.layer}</span>
+        <svg class="layer-chevron ${i===0?'open':''}" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
+      </div>
+      <div class="layer-fields ${i===0?'open':''}">
+        ${fields.length ? fields.map(([k,v]) => `
+          <div class="field-row">
+            <span class="field-key">${k}</span>
+            <span class="field-val">${esc(v)}</span>
+          </div>`).join('') : '<div style="color:var(--text3);font-size:10px;padding:4px 0">No fields</div>'}
+      </div>
+    </div>`;
+  });
+
+  // Hex dump
+  if (pkt.hex && pkt.hex.length) {
+    html += `<div class="hex-section">
+      <div class="hex-label">Hex dump (${pkt.raw_len}B${pkt.raw_len > 256 ? ', first 256B' : ''})</div>
+      <table class="hex-table">
+        ${pkt.hex.map(r => `<tr>
+          <td class="hex-offset">${r.offset}</td>
+          <td class="hex-bytes">${r.hex}</td>
+          <td class="hex-ascii">${esc(r.ascii)}</td>
+        </tr>`).join('')}
+      </table>
+    </div>`;
+  }
+
+  body.innerHTML = html;
+}
+
+function toggleLayer(header) {
+  const fields  = header.nextElementSibling;
+  const chevron = header.querySelector('.layer-chevron');
+  fields.classList.toggle('open');
+  chevron.classList.toggle('open');
+}
+
+function showDetailEmpty() {
+  document.getElementById('detailEmpty').style.display = '';
+  document.getElementById('detailContent').style.display = 'none';
+}
+
+// ── Utilities ─────────────────────────────────────────────────────────────────
+function fmt(n) {
+  if (n >= 1e6) return (n/1e6).toFixed(1) + 'M';
+  if (n >= 1e3) return (n/1e3).toFixed(1) + 'K';
+  return String(n);
+}
+function fmtBytes(b) {
+  if (b >= 1e9) return (b/1e9).toFixed(1)+'G';
+  if (b >= 1e6) return (b/1e6).toFixed(1)+'M';
+  if (b >= 1e3) return (b/1e3).toFixed(1)+'K';
+  return b+'B';
+}
+
+function toast(msg, type) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), 2500);
+}
+
+// Pause scroll toggle
+document.getElementById('pauseScroll').addEventListener('change', function() {
+  if (!this.checked) {
+    document.getElementById('pausedBanner').classList.remove('show');
+    document.getElementById('queuedCount').textContent = '0';
+    const wrap = document.getElementById('tableWrap');
+    wrap.scrollTop = wrap.scrollHeight;
+  }
+});
+
+// ── Boot ──────────────────────────────────────────────────────────────────────
+async function loadInterfaces() {
+  try {
+    const r = await fetch('/api/interfaces');
+    const ifaces = await r.json();
+    const sel = document.getElementById('ifaceSelect');
+    ifaces.forEach(i => {
+      const opt = document.createElement('option');
+      opt.value = opt.textContent = i;
+      sel.appendChild(opt);
+    });
+  } catch(e) {}
+}
+
+initSpark();
+loadInterfaces();
+</script>
+</body>
+</html>
